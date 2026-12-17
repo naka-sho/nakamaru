@@ -13,15 +13,47 @@ public class Nakamaru extends JFrame {
     final JMenuBar bar = new JMenuBar();
     final JTextField query = new JTextField(26), replacement = new JTextField(26);
     final JCheckBox regex = new JCheckBox("正規表現"), exact = new JCheckBox("大文字と小文字を区別");
+    Resident resident;
     int serial;
     Path directory = Path.of("").toAbsolutePath();
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.JAPAN);
+        boolean residentMode = args.length == 1 && ("--startup".equals(args[0]) || "--show".equals(args[0]));
+        boolean background = residentMode && "--startup".equals(args[0]);
+        Resident resident = null;
+        java.io.IOException failure = null;
+        if (residentMode) {
+            // Check for a running instance before loading any UI: a second launch then exits at once.
+            try {
+                resident = Resident.acquire(background);
+                if (resident == null) return;
+            } catch (java.io.IOException ex) { failure = ex; }
+        }
+        Resident owned = resident;
+        java.io.IOException startFailure = failure;
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
             catch (Exception ignored) {}
+            ImeEnter.install();
             Nakamaru app = new Nakamaru();
+            if (residentMode) {
+                java.io.IOException error = startFailure;
+                if (owned != null) {
+                    app.resident = owned;
+                    try {
+                        owned.start(app,background);
+                        return;
+                    } catch (java.io.IOException ex) {
+                        owned.stop();
+                        app.resident = null;
+                        error = ex;
+                    }
+                }
+                app.setVisible(true);
+                app.error("常駐モードを開始できませんでした。",error);
+                return;
+            }
             app.setVisible(true);
             for (String arg : args) app.open(Path.of(arg), null);
         });
@@ -30,7 +62,10 @@ public class Nakamaru extends JFrame {
     Nakamaru() {
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
-            public void windowClosing(WindowEvent e) { quit(); }
+            public void windowClosing(WindowEvent e) {
+                if (resident != null && resident.inTray()) setVisible(false);
+                else quit();
+            }
         });
         setJMenuBar(bar);
         tools.setFloatable(false);
@@ -47,7 +82,7 @@ public class Nakamaru extends JFrame {
         item(file,"上書き保存","ctrl S",()->save(false),true);
         item(file,"名前を付けて保存","ctrl shift S",()->save(true),false);
         file.addSeparator();
-        item(file,"閉じる","ctrl W",()->{ if (confirm()) { tabs.remove(current()); if(current()==null) blank(); } },false);
+        item(file,"閉じる","ctrl W",()->closeTab(current()),false);
         item(file,"終了","alt F4",this::quit,false);
         tools.addSeparator();
         JMenu edit = menu("編集",'E');
@@ -73,7 +108,7 @@ public class Nakamaru extends JFrame {
         item(window,"次のタブ","ctrl PAGE_DOWN",()->cycle(1),false);
         item(window,"前のタブ","ctrl PAGE_UP",()->cycle(-1),false);
         item(menu("ヘルプ",'H'),"バージョン情報","F1",()->showMessageDialog(this,
-            "nakamaru 1.0\nJava "+Runtime.version()+"\n日本語テキストエディタ"),false);
+            "nakamaru 1.1\nJava "+Runtime.version()+"\n日本語テキストエディタ"),false);
         tabs.addChangeListener(e->{ refresh(); if(current()!=null) area().requestFocusInWindow(); });
         blank();
         setSize(1000,700);
@@ -111,7 +146,11 @@ public class Nakamaru extends JFrame {
         Editor e = current();
         if(e==null) return;
         int i = tabs.getSelectedIndex();
-        if (!tabs.getTitleAt(i).equals(e.title())) tabs.setTitleAt(i,e.title());
+        if (!tabs.getTitleAt(i).equals(e.title())) {
+            tabs.setTitleAt(i,e.title());
+            if (tabs.getTabComponentAt(i) instanceof JPanel header)
+                ((JLabel)header.getComponent(0)).setText(e.title());
+        }
         String title = e.title()+" - nakamaru";
         if (!title.equals(getTitle())) setTitle(title);
         int line = e.line();
@@ -138,7 +177,32 @@ public class Nakamaru extends JFrame {
             }
         }
         tabs.addTab(e.title(),null,e,path==null ? null : path.toString());
+        JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));
+        header.setOpaque(false);
+        JLabel label = new JLabel(e.title());
+        label.putClientProperty("html.disable",Boolean.TRUE);
+        header.add(label);
+        JButton close = new JButton("×");
+        close.setFont(close.getFont().deriveFont(16f));
+        close.setFocusable(false);
+        close.setMargin(new Insets(0,3,0,3));
+        close.setBorderPainted(false);
+        close.setContentAreaFilled(false);
+        close.setToolTipText("タブを閉じる");
+        close.addActionListener(event -> closeTab(e));
+        header.add(close);
+        tabs.setTabComponentAt(tabs.indexOfComponent(e),header);
         tabs.setSelectedComponent(e);
+    }
+    void closeTab(Editor e) {
+        Editor previous = current();
+        tabs.setSelectedComponent(e);
+        if (confirm()) {
+            tabs.remove(e);
+            if (previous != e) tabs.setSelectedComponent(previous);
+            if (current()==null) blank();
+        }
+        area().requestFocusInWindow();
     }
     Editor owner(Path path) {
         for(int i=0;i<tabs.getTabCount();i++) {
@@ -206,6 +270,7 @@ public class Nakamaru extends JFrame {
             f.write(path);
             e.saved = f;
             e.path = path;
+            e.updatePreview();
             directory = path.getParent();
             e.dirty = false;
             tabs.setToolTipTextAt(tabs.getSelectedIndex(),path.toString());
@@ -219,10 +284,12 @@ public class Nakamaru extends JFrame {
         return answer==NO_OPTION || answer==YES_OPTION && save(false);
     }
     void quit() {
+        if (!isVisible() && resident != null) resident.show(this);
         for(int i=0;i<tabs.getTabCount();i++) {
             tabs.setSelectedIndex(i);
             if(!confirm()) return;
         }
+        if (resident != null) resident.stop();
         dispose();
     }
     void jump() {

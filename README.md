@@ -35,3 +35,19 @@ JDK 25以上でLinux/macOSは ./build.sh、Windowsは build.bat を実行しま�
 
     javac --release 25 -encoding UTF-8 -cp nakamaru.jar -d build test/Smoke.java
     java -ea -cp nakamaru.jar:build Smoke
+
+## Markdown とタブ
+
+.md、.markdown、.mdown、.mkd のファイルでは、右側に編集中の内容をプレビューします。境界線は左右にドラッグできます。新規文書は .md で保存するとプレビューが現れます。外部通信やローカルファイルの読み込みを避けるため、画像は代替テキストで表示し、生のHTMLは文字として表示します。
+
+タブの × または Ctrl+W で閉じます。未保存の変更があれば確認します。
+
+## Linuxでの常駐
+
+ビルド後に ./install-linux.sh を実行すると、ユーザー用のアプリ一覧と自動起動に登録されます。更新時も再実行し、常駐中のアプリを終了してから起動してください。
+
+ログイン時は --startup で起動します。トレイの n アイコンまたはアプリ一覧の nakamaru（--show）から表示できます。常駐中はウィンドウの × で隠れ、「ファイル → 終了」で終了します。トレイが利用できない場合は通常のウィンドウで開きます。自動起動の解除は ~/.config/autostart/nakamaru.desktop を削除します（標準の設定場所の場合）。
+
+## 同梱ライブラリ
+
+lib/ に commonmark-java 0.24.0 と GFM Tables 拡張の Eclipse 配布版を収録しています。ライセンスは各JARとビルド後の nakamaru.jar 内の META-INF/LICENSE.txt にあります。

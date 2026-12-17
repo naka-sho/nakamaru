@@ -5,31 +5,51 @@ import java.awt.*;
 import java.awt.geom.Rectangle2D;
 import java.nio.file.Path;
 
-class Editor extends JScrollPane {
+class Editor extends JSplitPane {
     static final Color BLUE = new Color(0x245ba1);
     private javax.swing.undo.CompoundEdit batch;
     final UndoManager undo = new UndoManager();
+    static final Color GUTTER = new Color(0xf0f4f9), LINE = new Color(0xd9e8fa), NUMBER = new Color(0x637b98), TICK = new Color(0x506784);
+    static final Font RULER = new Font(Font.SANS_SERIF,Font.PLAIN,11);
+    private Font eof, eofBase;
     final JTextArea area = new JTextArea() {
         @Override protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             try {
                 Rectangle2D r = modelToView2D(getDocument().getLength());
                 if (r != null) {
+                    if (eofBase != getFont()) { eofBase = getFont(); eof = eofBase.deriveFont(Font.BOLD, 12f); }
                     g.setColor(BLUE);
-                    g.setFont(getFont().deriveFont(Font.BOLD, 12f));
+                    g.setFont(eof);
                     g.drawString("[EOF]", (int)r.getX()+3, (int)r.getMaxY()-4);
                 }
             } catch (javax.swing.text.BadLocationException ignored) {}
         }
     };
+    final JScrollPane scroll = new JScrollPane();
+    Markdown preview;
+    void updatePreview() {
+        boolean enabled = path != null && path.getFileName().toString().matches("(?i).*\\.(md|markdown|mdown|mkd)");
+        if (enabled == (preview != null)) return;
+        preview = enabled ? new Markdown(area) : null;
+        setRightComponent(preview);
+        setDividerSize(enabled ? 7 : 0);
+        if (enabled) {
+            resetToPreferredSizes();
+            SwingUtilities.invokeLater(() -> { if (preview != null) setDividerLocation(0.5); });
+        }
+    }
     Path path;
     TextFile saved;
     boolean dirty;
     final String untitled;
+    private int lines, caretLine;
     final JComponent gutter = new JComponent() {
+        // Computed from the line count: JTextArea.getPreferredSize() measures the longest line on every call.
         @Override public Dimension getPreferredSize() {
             int digits = Math.max(4, Integer.toString(area.getLineCount()).length());
-            return new Dimension(14+digits*metrics().charWidth('0'), area.getPreferredSize().height);
+            Insets in = area.getInsets();
+            return new Dimension(14+digits*metrics().charWidth('0'), area.getLineCount()*metrics().getHeight()+in.top+in.bottom);
         }
         @Override protected void paintComponent(Graphics g) {
             background(g);
@@ -40,23 +60,22 @@ class Editor extends JScrollPane {
             int current = line();
             for (int i = Math.max(0,(clip.y-4)/h); i < area.getLineCount() && i*h < clip.y+clip.height; i++) {
                 if (i == current) {
-                    g.setColor(new Color(0xd9e8fa));
+                    g.setColor(LINE);
                     g.fillRect(0,4+i*h,getWidth()-1,h);
                 }
-                g.setColor(i == current ? BLUE : new Color(0x637b98));
+                g.setColor(i == current ? BLUE : NUMBER);
                 String n = Integer.toString(i+1);
                 g.drawString(n,getWidth()-7-fm.stringWidth(n),4+i*h+fm.getAscent());
             }
         }
     };
     final JComponent ruler = new JComponent() {
-        @Override public Dimension getPreferredSize() {
-            return new Dimension(area.getPreferredSize().width,22);
-        }
+        // Painting is clipped, so a wide fixed size avoids measuring the text on every layout.
+        @Override public Dimension getPreferredSize() { return new Dimension(Short.MAX_VALUE,22); }
         @Override protected void paintComponent(Graphics g) {
             background(g);
-            g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,11));
-            g.setColor(new Color(0x506784));
+            g.setFont(RULER);
+            g.setColor(TICK);
             Rectangle clip = g.getClipBounds();
             int w = metrics().charWidth('0');
             for (int i = Math.max(0,clip.x/w-3); i*w < clip.x+clip.width; i++) {
@@ -75,8 +94,12 @@ class Editor extends JScrollPane {
     };
     static void background(Graphics g) {
         Rectangle r = g.getClipBounds();
-        g.setColor(new Color(0xf0f4f9));
+        g.setColor(GUTTER);
         g.fillRect(r.x,r.y,r.width,r.height);
+    }
+    private void repaintRow(int i) {
+        int h = metrics().getHeight();
+        gutter.repaint(0,4+i*h,gutter.getWidth(),h);
     }
     FontMetrics metrics() { return area.getFontMetrics(area.getFont()); }
     int line() { return area.getDocument().getDefaultRootElement().getElementIndex(area.getCaretPosition()); }
@@ -104,10 +127,17 @@ class Editor extends JScrollPane {
         area.setSelectedTextColor(Color.WHITE);
         area.setText(file.text());
         area.setCaretPosition(0);
-        setViewportView(area);
-        setRowHeaderView(gutter);
-        setColumnHeaderView(ruler);
-        setCorner(UPPER_LEFT_CORNER,new JPanel());
+        setBorder(null);
+        setResizeWeight(0.5);
+        setLeftComponent(scroll);
+        setRightComponent(null);
+        setDividerSize(0);
+        scroll.setMinimumSize(new Dimension(120,80));
+        scroll.setViewportView(area);
+        scroll.setRowHeaderView(gutter);
+        scroll.setColumnHeaderView(ruler);
+        scroll.setCorner(JScrollPane.UPPER_LEFT_CORNER,new JPanel());
+        updatePreview();
         area.getDocument().addUndoableEditListener(e -> {
             if (batch == null) undo.addEdit(e.getEdit());
             else batch.addEdit(e.getEdit());
@@ -117,13 +147,23 @@ class Editor extends JScrollPane {
             public void removeUpdate(DocumentEvent e) { changedUpdate(e); }
             public void changedUpdate(DocumentEvent e) {
                 dirty = true;
-                gutter.revalidate();
-                gutter.repaint();
+                if (preview != null) preview.schedule();
+                if (area.getLineCount() != lines) {
+                    lines = area.getLineCount();
+                    gutter.revalidate();
+                    gutter.repaint();
+                }
                 refresh.run();
             }
         });
+        lines = area.getLineCount();
         area.addCaretListener(e -> {
-            gutter.repaint();
+            int now = line();
+            if (now != caretLine) {
+                repaintRow(caretLine);
+                repaintRow(now);
+                caretLine = now;
+            }
             ruler.repaint();
             refresh.run();
         });
