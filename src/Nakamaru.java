@@ -37,8 +37,7 @@ public class Nakamaru extends JFrame {
         Resident owned = resident;
         java.io.IOException startFailure = failure;
         SwingUtilities.invokeLater(() -> {
-            try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
-            catch (Exception ignored) {}
+            lookAndFeel();
             ImeEnter.install();
             Nakamaru app = new Nakamaru();
             if (residentMode) {
@@ -61,6 +60,27 @@ public class Nakamaru extends JFrame {
         });
     }
 
+    /** A light theme of its own, so menus and toolbar stay white whatever the desktop theme is. */
+    static void lookAndFeel() {
+        UIManager.put("swing.boldMetal",Boolean.FALSE);
+        javax.swing.plaf.metal.MetalLookAndFeel.setCurrentTheme(new javax.swing.plaf.metal.DefaultMetalTheme() {
+            final javax.swing.plaf.ColorUIResource white = new javax.swing.plaf.ColorUIResource(Color.WHITE),
+                line = new javax.swing.plaf.ColorUIResource(0xc9d3df), hover = new javax.swing.plaf.ColorUIResource(0xdbe7f6),
+                accent = new javax.swing.plaf.ColorUIResource(Editor.BLUE), text = new javax.swing.plaf.ColorUIResource(0x1b2430);
+            @Override public String getName() { return "nakamaru"; }
+            @Override protected javax.swing.plaf.ColorUIResource getPrimary1() { return accent; }
+            @Override protected javax.swing.plaf.ColorUIResource getPrimary2() { return hover; }
+            @Override protected javax.swing.plaf.ColorUIResource getPrimary3() { return hover; }
+            @Override protected javax.swing.plaf.ColorUIResource getSecondary1() { return line; }
+            @Override protected javax.swing.plaf.ColorUIResource getSecondary2() { return line; }
+            @Override protected javax.swing.plaf.ColorUIResource getSecondary3() { return white; }
+            @Override protected javax.swing.plaf.ColorUIResource getBlack() { return text; }
+            @Override public javax.swing.plaf.ColorUIResource getMenuSelectedForeground() { return text; }
+        });
+        try { UIManager.setLookAndFeel(new javax.swing.plaf.metal.MetalLookAndFeel()); }
+        catch (Exception ignored) {}
+    }
+
     Nakamaru() {
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -71,6 +91,7 @@ public class Nakamaru extends JFrame {
         });
         setJMenuBar(bar);
         tools.setFloatable(false);
+        tools.setRollover(true);
         add(tools, BorderLayout.NORTH);
         add(tabs);
         JPanel status = new JPanel(new BorderLayout());
