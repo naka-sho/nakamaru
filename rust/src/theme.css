@@ -1,0 +1,15 @@
+window, menubar, popover.menu contents, notebook, notebook header, .tools, .status, textview, textview text {
+  background: #fff; color: #1b293b;
+}
+menubar > item { padding: 5px 9px; }
+.tools { border-top: 1px solid #dce4ed; border-bottom: 1px solid #cbd7e5; padding: 4px 7px; }
+.tools button, notebook tab button { background: transparent; color: #233950; border: none; box-shadow: none; padding: 3px 8px; min-height: 22px; min-width: 18px; }
+notebook tab button { padding: 1px 3px; }
+.tools button:hover, notebook tab button:hover, menubar > item:hover, popover.menu modelbutton:hover { background: #e8f1fd; color: #163d74; }
+.tools button.on { background: #dcecff; color: #12529e; }
+notebook tab { min-height: 31px; padding: 1px 8px; border-right: 1px solid #dce4ed; }
+notebook tab:checked { background: #eff6ff; color: #13477e; box-shadow: inset 0 -2px #2869ad; }
+.ruler { background:#f4f7fc; color:#245ba1; min-height:25px; font-weight:bold; }
+textview { caret-color:#000; }
+textview text selection { background:#245ba1; color:white; }
+.status { background:#f6f9fc; border-top:1px solid #d5dfeb; padding:5px 12px; }

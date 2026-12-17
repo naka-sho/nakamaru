@@ -1,19 +1,10 @@
-# Java build and test output
+# Rust build and test output
 /build/
-/nakamaru.jar
-*.class
-
-# JVM crash reports
-hs_err_pid*.log
-replay_pid*.log
+/rust/target/
 
 # Local IDE settings
 /.idea/
 *.iml
-/out/
-/.classpath
-/.project
-/.settings/
 
 # OS metadata
 .DS_Store
