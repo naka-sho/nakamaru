@@ -3,12 +3,17 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.SwingUtilities;
 
 /** Single resident instance for the desktop launcher and login entry. */
 final class Resident {
-    private final Path dir, request;
+    /** Show requests are files named show-*, holding NUL-separated absolute paths to open. */
+    private static final String REQUEST = "show-";
+    private final Path dir;
     private final FileChannel channel;
     private final FileLock lock;
     private WatchService watch;
@@ -16,16 +21,16 @@ final class Resident {
 
     private Resident(Path dir, FileChannel channel, FileLock lock) {
         this.dir = dir;
-        this.request = dir.resolve("show");
         this.channel = channel;
         this.lock = lock;
     }
 
     /**
      * Takes the single-instance lock. Called before any UI is built, so a second launch only
-     * leaves a show request for the running instance and exits. Returns null in that case.
+     * leaves a show request (with the files to open) for the running instance and exits.
+     * Returns null in that case.
      */
-    static Resident acquire(boolean background) throws IOException {
+    static Resident acquire(boolean background, List<Path> files) throws IOException {
         Path dir = Files.createDirectories(Path.of(System.getProperty("user.home"),".cache","nakamaru"));
         FileChannel channel = FileChannel.open(dir.resolve("resident.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
         FileLock lock;
@@ -33,23 +38,55 @@ final class Resident {
         catch (IOException ex) { channel.close(); throw ex; }
         if (lock == null) {
             channel.close();
-            if (!background) Files.write(dir.resolve("show"),new byte[0],StandardOpenOption.CREATE,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS);
+            if (!background) request(dir,files);
             return null;
         }
         return new Resident(dir,channel,lock);
     }
 
-    void start(Nakamaru app, boolean background) throws IOException {
-        // Wait for show requests with inotify instead of polling the file.
+    /** Each launch writes its own request file and renames it into place, so none is lost or read half-written. */
+    private static void request(Path dir, List<Path> files) throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (Path f : files) text.append(f).append('\0');
+        Path temp = Files.createTempFile(dir,".request-",".tmp");
+        try {
+            Files.writeString(temp,text,StandardCharsets.UTF_8);
+            Files.move(temp,dir.resolve(REQUEST+ProcessHandle.current().pid()+"-"+System.nanoTime()),StandardCopyOption.ATOMIC_MOVE);
+        } finally { Files.deleteIfExists(temp); }
+    }
+    /** Takes the pending requests: null if there are none, otherwise the files they name (possibly none). */
+    private List<Path> takeRequests() throws IOException {
+        List<Path> files = null;
+        try (DirectoryStream<Path> requests = Files.newDirectoryStream(dir,REQUEST+"*")) {
+            for (Path r : requests) {
+                String text;
+                try { text = Files.readString(r,StandardCharsets.UTF_8); }
+                catch (NoSuchFileException ex) { continue; }
+                Files.deleteIfExists(r);
+                if (files == null) files = new ArrayList<>();
+                for (String name : text.split("\0")) if (!name.isEmpty()) files.add(Path.of(name));
+            }
+        }
+        return files;
+    }
+
+    void start(Nakamaru app, boolean background, List<Path> files) throws IOException {
+        // Wait for show requests with inotify instead of polling.
         watch = dir.getFileSystem().newWatchService();
         dir.register(watch,StandardWatchEventKinds.ENTRY_CREATE,StandardWatchEventKinds.ENTRY_MODIFY);
-        Files.deleteIfExists(request);
+        takeRequests(); // stale requests from an earlier session
         Thread watcher = new Thread(() -> {
             try {
                 while (true) {
                     WatchKey key = watch.take();
                     key.pollEvents();
-                    try { if (Files.deleteIfExists(request)) SwingUtilities.invokeLater(() -> show(app)); }
+                    try {
+                        List<Path> requested = takeRequests();
+                        if (requested != null) SwingUtilities.invokeLater(() -> {
+                            show(app);
+                            for (Path f : requested) app.open(f,null);
+                        });
+                    }
                     catch (IOException ex) { System.err.println(ex); }
                     if (!key.reset()) return;
                 }
@@ -88,6 +125,7 @@ final class Resident {
             catch (AWTException ex) { icon = null; System.err.println(ex); }
         }
         if (!background || icon == null) show(app);
+        for (Path f : files) app.open(f,null);
     }
     boolean inTray() { return icon != null; }
     void show(Nakamaru app) {

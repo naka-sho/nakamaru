@@ -36,6 +36,10 @@ public class DesktopSmoke {
                 e.path = Path.of("demo.txt");
                 e.updatePreview();
                 assert e.getRightComponent()==null;
+                app.previewButton.doClick();
+                assert e.preview != null && app.previewButton.isSelected();
+                app.previewButton.doClick();
+                assert e.getRightComponent()==null && !app.previewButton.isSelected();
             });
         } finally { SwingUtilities.invokeAndWait(()->app.dispose()); }
         System.out.println("Desktop OK");

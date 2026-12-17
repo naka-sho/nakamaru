@@ -19,7 +19,10 @@ Icon=accessories-text-editor
 Terminal=false
 Categories=Utility;TextEditor;
 StartupNotify=false
+$2
 DESKTOP
 }
-entry --show > "$data/applications/nakamaru.desktop"
-entry --startup > "$config/autostart/nakamaru.desktop"
+# %F and MimeType put nakamaru in the file manager's "Open With" list.
+entry "--show %F" "MimeType=text/plain;text/markdown;text/x-markdown;text/csv;text/x-log;application/x-shellscript;text/x-java;text/x-python;text/x-csrc;text/x-chdr;text/x-c++src;application/json;application/xml;text/html;text/css;application/javascript;application/x-yaml;" > "$data/applications/nakamaru.desktop"
+entry --startup "" > "$config/autostart/nakamaru.desktop"
+if command -v update-desktop-database >/dev/null; then update-desktop-database "$data/applications"; fi

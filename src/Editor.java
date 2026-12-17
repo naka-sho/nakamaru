@@ -9,11 +9,18 @@ class Editor extends JSplitPane {
     static final Color BLUE = new Color(0x245ba1);
     private javax.swing.undo.CompoundEdit batch;
     final UndoManager undo = new UndoManager();
-    static final Color GUTTER = new Color(0xf0f4f9), LINE = new Color(0xd9e8fa), NUMBER = new Color(0x637b98), TICK = new Color(0x506784);
+    static final Color GUTTER = new Color(0xf7f9fc), LINE = new Color(0xd9e8fa), CURRENT = new Color(0xeaf2fd), TEXT = new Color(0x1b2430), NUMBER = new Color(0x637b98), TICK = new Color(0x506784);
     static final Font RULER = new Font(Font.SANS_SERIF,Font.PLAIN,11);
     private Font eof, eofBase;
     final JTextArea area = new JTextArea() {
+        // Paints the white background and the current-line band itself, so the dark desktop theme does not apply.
         @Override protected void paintComponent(Graphics g) {
+            Rectangle clip = g.getClipBounds();
+            g.setColor(Color.WHITE);
+            g.fillRect(clip.x,clip.y,clip.width,clip.height);
+            int h = getFontMetrics(getFont()).getHeight();
+            g.setColor(CURRENT);
+            g.fillRect(clip.x,getInsets().top+line()*h,clip.width,h);
             super.paintComponent(g);
             try {
                 Rectangle2D r = modelToView2D(getDocument().getLength());
@@ -28,8 +35,15 @@ class Editor extends JSplitPane {
     };
     final JScrollPane scroll = new JScrollPane();
     Markdown preview;
+    /** Set by the preview button; null follows the file extension. */
+    Boolean previewChoice;
+    void togglePreview() {
+        previewChoice = preview == null;
+        updatePreview();
+    }
     void updatePreview() {
-        boolean enabled = path != null && path.getFileName().toString().matches("(?i).*\\.(md|markdown|mdown|mkd)");
+        boolean enabled = previewChoice != null ? previewChoice
+            : path != null && path.getFileName().toString().matches("(?i).*\\.(md|markdown|mdown|mkd)");
         if (enabled == (preview != null)) return;
         preview = enabled ? new Markdown(area) : null;
         setRightComponent(preview);
@@ -100,6 +114,7 @@ class Editor extends JSplitPane {
     private void repaintRow(int i) {
         int h = metrics().getHeight();
         gutter.repaint(0,4+i*h,gutter.getWidth(),h);
+        area.repaint(0,area.getInsets().top+i*h,area.getWidth(),h);
     }
     FontMetrics metrics() { return area.getFontMetrics(area.getFont()); }
     int line() { return area.getDocument().getDefaultRootElement().getElementIndex(area.getCaretPosition()); }
@@ -123,6 +138,10 @@ class Editor extends JSplitPane {
         area.setFont(new Font(Font.MONOSPACED,Font.PLAIN,16));
         area.setTabSize(4);
         area.setMargin(new Insets(4,6,4,55));
+        area.setOpaque(false);
+        area.setForeground(TEXT);
+        area.setCaretColor(Color.BLACK);
+        area.putClientProperty("caretWidth",2);
         area.setSelectionColor(BLUE);
         area.setSelectedTextColor(Color.WHITE);
         area.setText(file.text());

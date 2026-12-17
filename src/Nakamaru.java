@@ -10,6 +10,7 @@ public class Nakamaru extends JFrame {
     final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP,JTabbedPane.SCROLL_TAB_LAYOUT);
     final JLabel position = new JLabel(), format = new JLabel();
     final JToolBar tools = new JToolBar();
+    final JToggleButton previewButton = new JToggleButton();
     final JMenuBar bar = new JMenuBar();
     final JTextField query = new JTextField(26), replacement = new JTextField(26);
     final JCheckBox regex = new JCheckBox("正規表現"), exact = new JCheckBox("大文字と小文字を区別");
@@ -19,14 +20,17 @@ public class Nakamaru extends JFrame {
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.JAPAN);
-        boolean residentMode = args.length == 1 && ("--startup".equals(args[0]) || "--show".equals(args[0]));
+        // --show [files...] is the launcher and "Open with" entry; --startup is the login entry.
+        boolean residentMode = args.length >= 1 && ("--startup".equals(args[0]) || "--show".equals(args[0]));
         boolean background = residentMode && "--startup".equals(args[0]);
+        java.util.List<Path> files = new java.util.ArrayList<>();
+        for (int i = residentMode ? 1 : 0; i < args.length; i++) files.add(Path.of(args[i]).toAbsolutePath());
         Resident resident = null;
         java.io.IOException failure = null;
         if (residentMode) {
             // Check for a running instance before loading any UI: a second launch then exits at once.
             try {
-                resident = Resident.acquire(background);
+                resident = Resident.acquire(background,files);
                 if (resident == null) return;
             } catch (java.io.IOException ex) { failure = ex; }
         }
@@ -42,7 +46,7 @@ public class Nakamaru extends JFrame {
                 if (owned != null) {
                     app.resident = owned;
                     try {
-                        owned.start(app,background);
+                        owned.start(app,background,files);
                         return;
                     } catch (java.io.IOException ex) {
                         owned.stop();
@@ -52,10 +56,8 @@ public class Nakamaru extends JFrame {
                 }
                 app.setVisible(true);
                 app.error("常駐モードを開始できませんでした。",error);
-                return;
-            }
-            app.setVisible(true);
-            for (String arg : args) app.open(Path.of(arg), null);
+            } else app.setVisible(true);
+            for (Path f : files) app.open(f, null);
         });
     }
 
@@ -104,6 +106,15 @@ public class Nakamaru extends JFrame {
         item(view,"拡大","ctrl EQUALS",()->zoom(2),false);
         item(view,"縮小","ctrl MINUS",()->zoom(-2),false);
         item(view,"標準サイズ","ctrl 0",()->zoom(0),false);
+        view.addSeparator();
+        item(view,"Markdownプレビュー","ctrl shift M",this::togglePreview,false);
+        tools.addSeparator();
+        previewButton.setAction(view.getItem(view.getItemCount()-1).getAction());
+        previewButton.setText("プレビュー");
+        previewButton.setFocusable(false);
+        previewButton.setToolTipText("Markdownプレビューの表示／非表示  ctrl shift M");
+        previewButton.setMargin(new Insets(4,8,4,8));
+        tools.add(previewButton);
         JMenu window = menu("ウィンドウ",'W');
         item(window,"次のタブ","ctrl PAGE_DOWN",()->cycle(1),false);
         item(window,"前のタブ","ctrl PAGE_UP",()->cycle(-1),false);
@@ -142,9 +153,14 @@ public class Nakamaru extends JFrame {
         current().repaint();
         refresh();
     }
+    void togglePreview() {
+        current().togglePreview();
+        refresh();
+    }
     void refresh() {
         Editor e = current();
         if(e==null) return;
+        previewButton.setSelected(e.preview != null);
         int i = tabs.getSelectedIndex();
         if (!tabs.getTitleAt(i).equals(e.title())) {
             tabs.setTitleAt(i,e.title());

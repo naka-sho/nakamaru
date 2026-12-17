@@ -59,6 +59,8 @@ final class Markdown extends JScrollPane {
         setMinimumSize(new Dimension(120,80));
         JLabel title = new JLabel("  Markdown プレビュー");
         title.setForeground(Editor.BLUE);
+        title.setOpaque(true);
+        title.setBackground(Editor.GUTTER);
         title.setPreferredSize(new Dimension(160,22));
         setColumnHeaderView(title);
         delay = new Timer(220,e -> render());
